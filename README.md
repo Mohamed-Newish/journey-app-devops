@@ -50,7 +50,7 @@ A **production-style, end-to-end DevOps pipeline** for a full-stack web applicat
 | Containerization  | Docker, Docker Compose                  |
 | Orchestration     | Kubernetes (AWS EKS)                    |
 | Packaging/Release | Helm                                    |
-| CI/CD             | Jenkins (declarative pipeline)          |
+| CI/CD             | Jenkins (declarative pipeline), GitLab CI |
 | Ingress           | NGINX Ingress Controller                |
 | Cloud             | AWS (EC2 for Jenkins, EKS, LoadBalancer)|
 
@@ -65,7 +65,8 @@ helm/journey-app/    # Helm chart — the source of truth for deployment
 k8s/manifests/       # Raw Kubernetes manifests (reference only)
 docker-compose.yml   # Local development stack
 .env.example         # Template for local environment variables
-Jenkinsfile          # CI/CD pipeline definition
+Jenkinsfile          # Jenkins pipeline (Docker Hub, EKS)
+.gitlab-ci.yml       # GitLab CI pipeline (GitLab Container Registry)
 ```
 
 > **Note:** Deployments are driven by the **Helm chart** (`helm/journey-app/`). The raw manifests in `k8s/manifests/` are kept for reference and are not what the pipeline applies.
@@ -106,6 +107,24 @@ The `Jenkinsfile` defines a fully automated pipeline triggered by a GitHub webho
 6. **Verify rollout** — waits on `kubectl rollout status` for both deployments, then prints pods/services/ingress.
 
 The result is a **zero-downtime rolling update** on the EKS cluster with no manual steps.
+
+---
+
+## CI/CD Pipeline (GitLab CI)
+
+The same delivery flow also runs on GitLab CI (`.gitlab-ci.yml`), mirrored at [gitlab.com/mohamed-newish/journey-app-devops](https://gitlab.com/mohamed-newish/journey-app-devops):
+
+| Stage  | Job | What it does |
+| ------ | --- | ------------ |
+| build  | `build-backend`, `build-frontend` | Run in parallel. Build each image with Docker-in-Docker (TLS) and push it to the project's GitLab Container Registry, tagged with the commit SHA. |
+| deploy | `deploy` | Manual, `main` only. `helm upgrade --install --wait` with the new image tags, tracked as the `production` environment. |
+
+Differences from the Jenkins setup:
+
+- **No stored registry password.** Jobs log in with the short-lived `$CI_REGISTRY_*` job token.
+- **No long-lived build agent.** Every job runs in a fresh container with a pinned image, so there is no environment check and no `docker logout` step.
+- **Immutable tags.** Images are tagged with `$CI_COMMIT_SHORT_SHA`, so every deployment can be traced back to one commit.
+- **Cluster access** comes from protected CI/CD variables (`KUBECONFIG` as a File variable, plus AWS credentials for EKS).
 
 ---
 
