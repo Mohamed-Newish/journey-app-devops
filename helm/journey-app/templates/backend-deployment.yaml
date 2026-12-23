@@ -5,7 +5,13 @@ metadata:
   labels:
     app: backend
 spec:
-  replicas: 1
+  replicas: {{ .Values.backend.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # start the new pod first, remove an old one only when the new one is ready
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app: backend
@@ -21,26 +27,39 @@ spec:
         ports:
         - containerPort: 3000
         env:
-          - name: DB_HOST
-            valueFrom:
-              secretKeyRef:
-                name: journey-app-secret
-                key: DB_HOST
-          - name: DB_USER
-            valueFrom:
-              secretKeyRef:
-                name: journey-app-secret
-                key: DB_USER
-          - name: DB_PASSWORD
-            valueFrom:
-              secretKeyRef:
-                name: journey-app-secret
-                key: DB_PASSWORD
-          - name: DB_NAME
-            valueFrom:
-              secretKeyRef:
-                name: journey-app-secret
-                key: DB_NAME
+        - name: DB_HOST
+          value: db
+        - name: DB_NAME
+          value: {{ .Values.db.name }}
+        - name: DB_USER
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.db.existingSecret }}
+              key: username
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Values.db.existingSecret }}
+              key: password
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 3000
+          periodSeconds: 5
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 3000
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        lifecycle:
+          preStop:
+            # keep serving until the Service has stopped sending requests to this pod
+            exec:
+              command:
+              - sleep
+              - "5"
 
 ---
 apiVersion: v1

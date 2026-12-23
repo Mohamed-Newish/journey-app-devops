@@ -40,6 +40,9 @@ pipeline {
                     echo "Helm version:"
                     helm version
 
+                    echo "Database secret (created once by hand, see README):"
+                    kubectl get secret journey-app-db
+
                     echo "Project structure:"
                     test -d frontend
                     test -d backend
@@ -120,6 +123,7 @@ pipeline {
             steps {
                 sh '''
                     set -e
+                    kubectl rollout status statefulset/db --timeout=180s
                     kubectl rollout status deployment/backend --timeout=180s
                     kubectl rollout status deployment/frontend --timeout=180s
                     kubectl get pods

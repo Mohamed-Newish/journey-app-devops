@@ -35,7 +35,7 @@ A **production-style, end-to-end DevOps pipeline** for a full-stack web applicat
 
 - **Frontend** — static site served by **Nginx** (`frontend/`).
 - **Backend** — **Node.js / Express** API (`backend/server.js`) that connects to PostgreSQL via the `pg` pool using `DB_*` environment variables; the root route returns `SELECT NOW()` to prove DB connectivity.
-- **Database** — **PostgreSQL**, with credentials injected as environment variables.
+- **Database** — **PostgreSQL** as a StatefulSet with a persistent volume, with credentials injected from a Kubernetes Secret.
 - **Routing** — NGINX Ingress Controller: `/` → frontend, `/api` → backend.
 
 ---
@@ -106,7 +106,11 @@ The `Jenkinsfile` defines a fully automated pipeline triggered by a GitHub webho
 5. **Deploy with Helm** — `helm upgrade --install` with image repository/tag overrides.
 6. **Verify rollout** — waits on `kubectl rollout status` for both deployments, then prints pods/services/ingress.
 
-The result is a **zero-downtime rolling update** on the EKS cluster with no manual steps.
+The result is a **rolling update** with no manual steps. What keeps it free of downtime:
+
+- **Two pods** each for frontend and backend, and `maxUnavailable: 0`: an old pod is removed only when a new one is ready.
+- **Readiness probes:** the backend gets traffic only once it reaches the database (`/readyz`). Its liveness probe (`/healthz`) leaves the database out, because a restart wouldn't fix it.
+- **Clean shutdown:** a pod keeps serving for 5 seconds while the Service takes it out, then the backend finishes its open requests on `SIGTERM`.
 
 ---
 
@@ -130,11 +134,21 @@ Differences from the Jenkins setup:
 
 ## Manual Deployment
 
-Deploy the chart to any configured Kubernetes context:
+Create the database Secret once per namespace. The password is generated and never printed or committed:
+
+```bash
+kubectl create secret generic journey-app-db \
+  --from-literal=username=journey \
+  --from-literal=password="$(openssl rand -hex 24)"
+```
+
+Then deploy the chart to any configured Kubernetes context:
 
 ```bash
 helm upgrade --install journey-app ./helm/journey-app
 ```
+
+The database needs a StorageClass. On EKS that means the EBS CSI driver; set `db.storage.className` if the cluster has no default class.
 
 Override images at deploy time (as the pipeline does):
 
@@ -148,7 +162,12 @@ helm upgrade --install journey-app ./helm/journey-app \
 
 ## Secrets Management
 
-Database credentials and backend environment variables are delivered through **Kubernetes Secrets** (`helm/journey-app/templates/secret.yaml`, values under `secrets:` in `values.yaml`). For local development the same values live in `.env`, which is git-ignored.
+No password is stored in this repository or in the pipelines.
+
+- **Kubernetes:** the chart reads the username and password from an existing Secret (`db.existingSecret`, default `journey-app-db`). It is created outside the chart, by hand or by a tool such as External Secrets. Both pipelines only check that it exists.
+- **Local development:** the values live in `.env`, which is git-ignored.
+
+PostgreSQL applies the password only when it creates its data folder. To change it later, change it in the database (`ALTER USER`) and in the Secret, then restart the backend.
 
 ---
 

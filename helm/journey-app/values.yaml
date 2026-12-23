@@ -1,10 +1,12 @@
 frontend:
+  replicas: 2
   image:
     repository: obito991/frontend
     tag: latest
     pullPolicy: Always
 
 backend:
+  replicas: 2
   image:
     repository: obito991/backend
     tag: latest
@@ -15,6 +17,13 @@ db:
     repository: postgres
     tag: "15"
     pullPolicy: IfNotPresent
+  name: mydb
+  # Secret with the keys "username" and "password". It is created outside the chart (see README).
+  existingSecret: journey-app-db
+  storage:
+    size: 1Gi
+    # empty = the cluster's default StorageClass
+    className: ""
 
 service:
   frontendPort: 80
@@ -24,9 +33,3 @@ service:
 ingress:
   enabled: true
   className: nginx
-
-secrets:
-  dbHost: "db"
-  dbUser: "user"
-  dbPassword: "password"
-  dbName: "mydb"

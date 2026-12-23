@@ -49,6 +49,8 @@ deploy:
       allow_failure: true
   script:
     - kubectl config current-context
+    # created once by hand (see README), so the pipeline never sees the password
+    - kubectl get secret journey-app-db
     - >
       helm upgrade --install journey-app ./helm/journey-app
       --set backend.image.repository=$CI_REGISTRY_IMAGE/backend
